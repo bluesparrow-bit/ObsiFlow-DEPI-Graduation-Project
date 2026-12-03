@@ -131,3 +131,15 @@ airflow.cfg
 airflow.db
 standalone_admin_password.txt
 
+# ------------------------------------------------------------------------------
+# dbt (optional analytics layer)
+# ------------------------------------------------------------------------------
+# Local connection profile (commit profiles.example.yml instead)
+dbt/profiles.yml
+dbt/.user.yml
+# Build output and installed packages
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/.venv/
+

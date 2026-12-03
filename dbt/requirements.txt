@@ -1,0 +1,13 @@
+# dbt Core v1.x + the PostgreSQL adapter.
+#
+# Install this in a dedicated virtual environment (dbt/.venv), NOT in the root
+# requirements.txt: Airflow 2.8.4 pins can conflict with dbt's dependencies.
+#
+#   python3.11 -m venv dbt/.venv
+#   source dbt/.venv/bin/activate
+#   pip install -r dbt/requirements.txt
+#
+# dbt v2/Fusion (the "dbt" package) has no PostgreSQL adapter as of Dec 2026,
+# so we stay on dbt Core v1 with dbt-postgres.
+dbt-core==1.12.8
+dbt-postgres==1.11.0
