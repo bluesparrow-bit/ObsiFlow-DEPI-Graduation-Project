@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from etl.contracts import TransactionRecord
+from etl.contracts import PermanentPipelineError, TransactionRecord
 from etl.transform import transform_record, transform_records
 
 
@@ -18,8 +18,8 @@ def test_transform_record_normalizes_target_shape() -> None:
         amount=Decimal("125.5"),
         currency=" egp ",
         txn_date=date(2026, 11, 15),
-        channel=" mobile_app ",
-        status=" completed ",
+        channel=" mobile ",
+        status=" posted ",
     )
 
     row = transform_record(record)
@@ -31,8 +31,8 @@ def test_transform_record_normalizes_target_shape() -> None:
         "amount": Decimal("125.50"),
         "currency": "EGP",
         "txn_date": date(2026, 11, 15),
-        "channel": "MOBILE_APP",
-        "status": "COMPLETED",
+        "channel": "MOBILE",
+        "status": "POSTED",
     }
 
 
@@ -67,8 +67,8 @@ def test_transform_records_preserves_order_and_handles_empty() -> None:
         amount=Decimal("10.00"),
         currency="egp",
         txn_date=date(2026, 11, 17),
-        channel="web",
-        status="completed",
+        channel="online",
+        status="posted",
     )
     r2 = TransactionRecord(
         transaction_id="TXN-2",
@@ -86,3 +86,20 @@ def test_transform_records_preserves_order_and_handles_empty() -> None:
     assert [row["transaction_id"] for row in rows] == ["TXN-1", "TXN-2"]
     assert rows[0]["currency"] == "EGP"
     assert rows[1]["currency"] == "EUR"
+
+
+@pytest.mark.unit
+def test_transform_record_rejects_excessive_decimal_precision() -> None:
+    huge_record = TransactionRecord(
+        transaction_id="TXN-9999",
+        account_id="ACC000001",
+        txn_type="deposit",
+        amount=Decimal("1" * 35),
+        currency="EGP",
+        txn_date=date(2026, 11, 19),
+        channel="branch",
+        status="posted",
+    )
+
+    with pytest.raises(PermanentPipelineError):
+        transform_record(huge_record)
