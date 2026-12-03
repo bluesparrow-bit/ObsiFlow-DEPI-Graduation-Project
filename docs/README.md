@@ -59,5 +59,5 @@ docs/
 
 ## Baseline Specifications
 
-The authoritative project proposal, 6-week execution plan, task matrix (DE, DQ, OR, OB, QA, DO), and KPI measurement criteria are detailed in the repository documentation PDF:
-- [Data_Quality_Pipeline_Observability_Platform_Documentation.pdf](../Data_Quality_Pipeline_Observability_Platform_Documentation.pdf)
+The authoritative project proposal, 6-week execution plan, task matrix (DE, DQ, OR, OB, QA, DO), and KPI measurement criteria are documented in the DEPI project documents:
+- [DEPI Project Documents Index](depi-docs/README.md)
