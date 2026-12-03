@@ -43,18 +43,21 @@ def _snapshot(**overrides: object) -> dict[str, object]:
     return base
 
 
+@pytest.mark.unit
 def test_epoch_handles_none_and_datetime() -> None:
     moment = datetime(2026, 1, 1, tzinfo=UTC)
     assert metrics._epoch(None) == 0.0
     assert metrics._epoch(moment) == moment.timestamp()
 
 
+@pytest.mark.unit
 def test_as_dict_converts_values_and_handles_missing() -> None:
     assert metrics._as_dict({"x": {"null": "3", 4: 5}}, "x") == {"null": 3, "4": 5}
     assert metrics._as_dict({"x": None}, "x") == {}
     assert metrics._as_dict({}, "x") == {}
 
 
+@pytest.mark.unit
 def test_publish_snapshot_sets_gauges() -> None:
     metrics._publish_snapshot(_snapshot())
 
@@ -72,6 +75,7 @@ def test_publish_snapshot_sets_gauges() -> None:
     assert _value("pipeline_dq_failures_total", dag_id=DAG, rule_family="range") == 0
 
 
+@pytest.mark.unit
 def test_publish_snapshot_defaults_missing_values_to_zero() -> None:
     metrics._publish_snapshot({"dag_id": DAG})
 
@@ -79,6 +83,7 @@ def test_publish_snapshot_defaults_missing_values_to_zero() -> None:
     assert _value("pipeline_last_success_timestamp_seconds", dag_id=DAG) == 0
     assert _value("pipeline_last_reported_timestamp_seconds", dag_id=DAG) == 0
     assert _value("pipeline_last_run_status", dag_id=DAG, status="running") == 0 
+@pytest.mark.unit
 def test_refresh_metrics_from_db_success(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metrics, "fetch_metrics_snapshots", lambda settings=None: [_snapshot()])
 
@@ -88,6 +93,7 @@ def test_refresh_metrics_from_db_success(monkeypatch: pytest.MonkeyPatch) -> Non
     assert _value("pipeline_runs_total", dag_id=DAG, status="success") == 5
 
 
+@pytest.mark.unit
 def test_refresh_metrics_from_db_clears_stale_series(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metrics, "fetch_metrics_snapshots", lambda settings=None: [_snapshot()])
     metrics.refresh_metrics_from_db()
@@ -97,6 +103,7 @@ def test_refresh_metrics_from_db_clears_stale_series(monkeypatch: pytest.MonkeyP
     assert _value("pipeline_runs_total", dag_id=DAG, status="success") is None
 
 
+@pytest.mark.unit
 def test_refresh_metrics_from_db_reports_db_down(monkeypatch: pytest.MonkeyPatch) -> None:
     def _boom(settings: object = None) -> list[dict[str, object]]:
         raise RuntimeError("db unreachable")
@@ -107,6 +114,7 @@ def test_refresh_metrics_from_db_reports_db_down(monkeypatch: pytest.MonkeyPatch
     assert _value("pipeline_db_up") == 0
 
 
+@pytest.mark.unit
 def test_emit_run_metrics_delegates_to_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
@@ -122,6 +130,7 @@ def test_emit_run_metrics_delegates_to_refresh(monkeypatch: pytest.MonkeyPatch) 
     assert metrics.emit_run_metrics() is True
 
 
+@pytest.mark.unit
 def test_render_metrics_returns_prometheus_text(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metrics, "fetch_metrics_snapshots", lambda settings=None: [_snapshot()])
     metrics.refresh_metrics_from_db()
@@ -132,6 +141,7 @@ def test_render_metrics_returns_prometheus_text(monkeypatch: pytest.MonkeyPatch)
     assert "pipeline_db_up 1.0" in text
 
 
+@pytest.mark.unit
 def test_main_runs_until_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = SimpleNamespace(
         log_level="info",
