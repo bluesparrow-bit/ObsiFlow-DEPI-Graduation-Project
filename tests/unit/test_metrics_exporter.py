@@ -82,7 +82,9 @@ def test_publish_snapshot_defaults_missing_values_to_zero() -> None:
     assert _value("pipeline_runs_total", dag_id=DAG, status="success") == 0
     assert _value("pipeline_last_success_timestamp_seconds", dag_id=DAG) == 0
     assert _value("pipeline_last_reported_timestamp_seconds", dag_id=DAG) == 0
-    assert _value("pipeline_last_run_status", dag_id=DAG, status="running") == 0 
+    assert _value("pipeline_last_run_status", dag_id=DAG, status="running") == 0
+
+
 @pytest.mark.unit
 def test_refresh_metrics_from_db_success(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metrics, "fetch_metrics_snapshots", lambda settings=None: [_snapshot()])
