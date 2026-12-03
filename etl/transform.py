@@ -1,8 +1,8 @@
 """Transformation interface for validated records.
 
-[DE] Implement deterministic normalization into the target-table shape.  Only
-contract-valid records reach this module, and transformations must be idempotent
-so a retried Airflow task produces byte-identical rows.
+Deterministic normalization into the target-table shape.  Only contract-valid
+records reach this module, and transformations must be idempotent so a retried
+Airflow task produces byte-identical rows.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from typing import Any
 from etl.contracts import PermanentPipelineError, TransactionRecord
 
 _AMOUNT_QUANTIZER = Decimal("0.01")
+# NUMERIC(14, 2) allows 12 integer digits: abs(amount) must stay below 10**12.
+_MAX_AMOUNT = Decimal("1e12")
 
 
 def transform_record(record: TransactionRecord) -> dict[str, Any]:
@@ -21,6 +23,11 @@ def transform_record(record: TransactionRecord) -> dict[str, Any]:
     Batch metadata columns (``source_file`` and ``load_run_id``) are injected later
     by the loader.
     """
+    if abs(record.amount) >= _MAX_AMOUNT:
+        raise PermanentPipelineError(
+            f"Amount {record.amount!r} is out of range for target.transactions NUMERIC(14, 2)"
+        )
+
     try:
         normalized_amount = record.amount.quantize(_AMOUNT_QUANTIZER, rounding=ROUND_HALF_UP)
     except InvalidOperation as exc:
