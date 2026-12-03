@@ -103,3 +103,38 @@ def test_transform_record_rejects_excessive_decimal_precision() -> None:
 
     with pytest.raises(PermanentPipelineError):
         transform_record(huge_record)
+
+
+@pytest.mark.unit
+def test_transform_record_rejects_amount_above_numeric_range() -> None:
+    out_of_range = TransactionRecord(
+        transaction_id="TXN-9998",
+        account_id="ACC000001",
+        txn_type="deposit",
+        amount=Decimal("1000000000000"),  # 10**12: 13 integer digits
+        currency="EGP",
+        txn_date=date(2026, 11, 19),
+        channel="branch",
+        status="posted",
+    )
+
+    with pytest.raises(PermanentPipelineError):
+        transform_record(out_of_range)
+
+
+@pytest.mark.unit
+def test_transform_record_accepts_largest_numeric_value() -> None:
+    boundary = TransactionRecord(
+        transaction_id="TXN-9997",
+        account_id="ACC000001",
+        txn_type="deposit",
+        amount=Decimal("999999999999.99"),  # NUMERIC(14, 2) upper bound
+        currency="EGP",
+        txn_date=date(2026, 11, 19),
+        channel="branch",
+        status="posted",
+    )
+
+    row = transform_record(boundary)
+
+    assert row["amount"] == Decimal("999999999999.99")
