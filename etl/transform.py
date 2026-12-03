@@ -7,18 +7,28 @@ so a retried Airflow task produces byte-identical rows.
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from etl.contracts import TransactionRecord
 
+_AMOUNT_QUANTIZER = Decimal("0.01")
+
 
 def transform_record(record: TransactionRecord) -> dict[str, Any]:
     """Normalize one validated record for PostgreSQL loading."""
-
-    raise NotImplementedError("TODO [DE]: Implement this function")
+    return {
+        "transaction_id": record.transaction_id.strip(),
+        "account_id": record.account_id.strip().upper(),
+        "txn_type": record.txn_type.strip().upper(),
+        "amount": record.amount.quantize(_AMOUNT_QUANTIZER, rounding=ROUND_HALF_UP),
+        "currency": record.currency.strip().upper(),
+        "txn_date": record.txn_date,
+        "channel": record.channel.strip().upper(),
+        "status": record.status.strip().upper(),
+    }
 
 
 def transform_records(records: list[TransactionRecord]) -> list[dict[str, Any]]:
     """Transform a batch of validated records, preserving input order."""
-
-    raise NotImplementedError("TODO [DE]: Implement this function")
+    return [transform_record(record) for record in records]
