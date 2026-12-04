@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any
 
 import psycopg2
@@ -59,10 +59,8 @@ def get_connection(settings: Settings | None = None) -> Iterator[pg_connection]:
         conn.commit()
     except Exception as exc:
         if conn is not None and not conn.closed:
-            try:
+            with suppress(Exception):
                 conn.rollback()
-            except Exception:
-                pass
         raise _translate_db_error(exc) from exc
     finally:
         if conn is not None and not conn.closed:
@@ -135,12 +133,11 @@ def start_pipeline_run(
             failures_by_rule = '{}'::jsonb,
             error_summary = NULL
     """
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor() as cursor:
-            cursor.execute(
-                sql,
-                (run_id, dag_id, batch_id, source_file, RunStatus.RUNNING.value),
-            )
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        cursor.execute(
+            sql,
+            (run_id, dag_id, batch_id, source_file, RunStatus.RUNNING.value),
+        )
 
 
 def update_run_progress(
@@ -163,20 +160,19 @@ def update_run_progress(
             error_summary = COALESCE(%s, error_summary)
         WHERE run_id = %s
     """
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor() as cursor:
-            cursor.execute(
-                sql,
-                (
-                    counters.extracted,
-                    counters.valid,
-                    counters.rejected,
-                    counters.rejection_rate,
-                    Json(failures_by_rule),
-                    error_summary,
-                    run_id,
-                ),
-            )
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        cursor.execute(
+            sql,
+            (
+                counters.extracted,
+                counters.valid,
+                counters.rejected,
+                counters.rejection_rate,
+                Json(failures_by_rule),
+                error_summary,
+                run_id,
+            ),
+        )
 
 
 def update_run_loaded(
@@ -192,9 +188,8 @@ def update_run_loaded(
         SET records_loaded = %s
         WHERE run_id = %s
     """
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor() as cursor:
-            cursor.execute(sql, (max(loaded_count, 0), run_id))
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        cursor.execute(sql, (max(loaded_count, 0), run_id))
 
 
 def finish_pipeline_run(
@@ -216,9 +211,8 @@ def finish_pipeline_run(
             error_summary = %s
         WHERE run_id = %s
     """
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor() as cursor:
-            cursor.execute(sql, (normalized_status, resolved_error, run_id))
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        cursor.execute(sql, (normalized_status, resolved_error, run_id))
 
 
 def load_transactions(
@@ -279,9 +273,8 @@ def load_transactions(
             source_file = EXCLUDED.source_file,
             load_run_id = EXCLUDED.load_run_id
     """
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor() as cursor:
-            execute_values(cursor, sql, rows)
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        execute_values(cursor, sql, rows)
     return len(rows)
 
 
@@ -299,10 +292,9 @@ def fetch_reference_account_ids(
         config.referential.reference_key if config is not None else "account_id"
     )
     sql = f"SELECT {key_col} FROM {table}"
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor() as cursor:
-            cursor.execute(sql)
-            return {str(row[0]) for row in cursor.fetchall() if row[0] is not None}
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        cursor.execute(sql)
+        return {str(row[0]) for row in cursor.fetchall() if row[0] is not None}
 
 
 def fetch_pipeline_run(
@@ -332,10 +324,12 @@ def fetch_pipeline_run(
         FROM observability.pipeline_runs
         WHERE run_id = %s
     """
-    with _use_connection(conn, settings) as active_conn:
-        with active_conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute(sql, (run_id,))
-            row = cursor.fetchone()
+    with (
+        _use_connection(conn, settings) as active_conn,
+        active_conn.cursor(cursor_factory=RealDictCursor) as cursor,
+    ):
+        cursor.execute(sql, (run_id,))
+        row = cursor.fetchone()
 
     if row is None:
         return None
@@ -390,16 +384,18 @@ def fetch_metrics_snapshots(
             failures_by_rule
         FROM observability.pipeline_runs
     """
-    with get_connection(settings) as active_conn:
-        with active_conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute(aggregate_sql)
-            agg_rows = {row["dag_id"]: dict(row) for row in cursor.fetchall()}
+    with (
+        get_connection(settings) as active_conn,
+        active_conn.cursor(cursor_factory=RealDictCursor) as cursor,
+    ):
+        cursor.execute(aggregate_sql)
+        agg_rows = {row["dag_id"]: dict(row) for row in cursor.fetchall()}
 
-            cursor.execute(latest_sql)
-            latest_rows = {row["dag_id"]: dict(row) for row in cursor.fetchall()}
+        cursor.execute(latest_sql)
+        latest_rows = {row["dag_id"]: dict(row) for row in cursor.fetchall()}
 
-            cursor.execute(failures_sql)
-            all_failure_rows = [dict(row) for row in cursor.fetchall()]
+        cursor.execute(failures_sql)
+        all_failure_rows = [dict(row) for row in cursor.fetchall()]
 
     totals_by_dag: dict[str, dict[str, int]] = {}
     for item in all_failure_rows:

@@ -41,9 +41,11 @@ def _mock_conn() -> MagicMock:
 @pytest.mark.unit
 def test_get_connection_commits_and_closes_on_success() -> None:
     conn = _mock_conn()
-    with patch("etl.load.psycopg2.connect", return_value=conn):
-        with get_connection(Settings()) as active:
-            assert active is conn
+    with (
+        patch("etl.load.psycopg2.connect", return_value=conn),
+        get_connection(Settings()) as active,
+    ):
+        assert active is conn
 
     conn.commit.assert_called_once()
     conn.rollback.assert_not_called()
@@ -53,10 +55,12 @@ def test_get_connection_commits_and_closes_on_success() -> None:
 @pytest.mark.unit
 def test_get_connection_translates_operational_error_to_transient() -> None:
     conn = _mock_conn()
-    with patch("etl.load.psycopg2.connect", return_value=conn):
-        with pytest.raises(TransientPipelineError, match="connection lost"):
-            with get_connection(Settings()):
-                raise psycopg2.OperationalError("connection lost")
+    with (
+        patch("etl.load.psycopg2.connect", return_value=conn),
+        pytest.raises(TransientPipelineError, match="connection lost"),
+        get_connection(Settings()),
+    ):
+        raise psycopg2.OperationalError("connection lost")
 
     conn.rollback.assert_called_once()
     conn.close.assert_called_once()
@@ -65,10 +69,12 @@ def test_get_connection_translates_operational_error_to_transient() -> None:
 @pytest.mark.unit
 def test_get_connection_translates_integrity_error_to_permanent() -> None:
     conn = _mock_conn()
-    with patch("etl.load.psycopg2.connect", return_value=conn):
-        with pytest.raises(PermanentPipelineError, match="duplicate key"):
-            with get_connection(Settings()):
-                raise psycopg2.IntegrityError("duplicate key")
+    with (
+        patch("etl.load.psycopg2.connect", return_value=conn),
+        pytest.raises(PermanentPipelineError, match="duplicate key"),
+        get_connection(Settings()),
+    ):
+        raise psycopg2.IntegrityError("duplicate key")
 
     conn.rollback.assert_called_once()
     conn.close.assert_called_once()
