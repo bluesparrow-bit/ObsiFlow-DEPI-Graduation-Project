@@ -31,12 +31,12 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?
 
 
 def _translate_db_error(exc: Exception) -> PermanentPipelineError | TransientPipelineError:
-    if isinstance(exc, (PermanentPipelineError, TransientPipelineError)):
+    if isinstance(exc, PermanentPipelineError | TransientPipelineError):
         return exc
-    if isinstance(exc, (psycopg2.IntegrityError, psycopg2.DataError, psycopg2.ProgrammingError)):
+    if isinstance(exc, psycopg2.IntegrityError | psycopg2.DataError | psycopg2.ProgrammingError):
         return PermanentPipelineError(str(exc))
     if isinstance(
-        exc, (psycopg2.OperationalError, psycopg2.InterfaceError, psycopg2.DatabaseError)
+        exc, psycopg2.OperationalError | psycopg2.InterfaceError | psycopg2.DatabaseError
     ):
         return TransientPipelineError(str(exc))
     return TransientPipelineError(str(exc))
