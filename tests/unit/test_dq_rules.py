@@ -264,7 +264,6 @@ def test_engine_missing_column_rejects_entire_batch(
 
 
 @pytest.mark.unit
-@SKIP_PENDING
 def test_engine_rejection_threshold_is_alert_only(
     dq_config: DQConfig,
     reference_ids: set[str],
