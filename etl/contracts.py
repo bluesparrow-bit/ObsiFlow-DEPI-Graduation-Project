@@ -11,11 +11,9 @@ import threading
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from typing import Any, Literal, TypedDict
 
 
 class RuleFamily(StrEnum):
