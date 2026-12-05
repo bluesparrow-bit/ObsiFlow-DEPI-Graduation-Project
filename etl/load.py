@@ -20,6 +20,7 @@ from psycopg2.extras import Json, RealDictCursor, execute_values
 
 from config.settings import DQConfig, Settings, get_settings
 from etl.contracts import (
+    MetricSnapshot,
     PermanentPipelineError,
     PipelineRun,
     RunCountersSnapshot,
@@ -35,11 +36,9 @@ def _translate_db_error(exc: Exception) -> PermanentPipelineError | TransientPip
         return exc
     if isinstance(exc, psycopg2.IntegrityError | psycopg2.DataError | psycopg2.ProgrammingError):
         return PermanentPipelineError(str(exc))
-    if isinstance(
-        exc, psycopg2.OperationalError | psycopg2.InterfaceError | psycopg2.DatabaseError
-    ):
+    if isinstance(exc, psycopg2.Error):
         return TransientPipelineError(str(exc))
-    return TransientPipelineError(str(exc))
+    return PermanentPipelineError(str(exc))
 
 
 def _validate_identifier(identifier: str) -> str:
@@ -50,7 +49,6 @@ def _validate_identifier(identifier: str) -> str:
 
 @contextmanager
 def get_connection(settings: Settings | None = None) -> Iterator[pg_connection]:
-    """Yield a committed transaction or translate failures into pipeline errors."""
     resolved = settings or get_settings()
     conn: pg_connection | None = None
     try:
@@ -92,7 +90,6 @@ def start_pipeline_run(
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> None:
-    """Insert (or restart) a RUNNING audit row for a run id."""
     sql = """
         INSERT INTO observability.pipeline_runs (
             run_id,
@@ -149,7 +146,6 @@ def update_run_progress(
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> None:
-    """Persist extraction/validation counters and per-family failures."""
     sql = """
         UPDATE observability.pipeline_runs
         SET records_extracted = %s,
@@ -182,7 +178,6 @@ def update_run_loaded(
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> None:
-    """Persist the number of upserted target rows."""
     sql = """
         UPDATE observability.pipeline_runs
         SET records_loaded = %s
@@ -194,14 +189,19 @@ def update_run_loaded(
 
 def finish_pipeline_run(
     run_id: str,
-    status: str,
+    status: RunStatus | str,
     error_summary: str | None = None,
     *,
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> None:
-    """Finalize a run with a terminal status and computed duration."""
-    normalized_status = RunStatus(status).value
+    try:
+        normalized_status = (
+            status.value if isinstance(status, RunStatus) else RunStatus(status).value
+        )
+    except ValueError as exc:
+        raise PermanentPipelineError(f"Invalid pipeline run status: {status!r}") from exc
+
     resolved_error = None if normalized_status == RunStatus.SUCCESS.value else error_summary
     sql = """
         UPDATE observability.pipeline_runs
@@ -223,12 +223,6 @@ def load_transactions(
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> int:
-    """Upsert transformed rows into ``target.transactions`` idempotently.
-
-    ``ON CONFLICT (transaction_id) DO UPDATE`` must guarantee that retries and
-    batch replays converge on the same target state without duplicate primary
-    keys.
-    """
     if not records:
         return 0
 
@@ -284,7 +278,6 @@ def fetch_reference_account_ids(
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> set[str]:
-    """Return all reference account ids for the referential-integrity rule."""
     table = _validate_identifier(
         config.referential.reference_table if config is not None else "reference.accounts"
     )
@@ -303,7 +296,6 @@ def fetch_pipeline_run(
     conn: pg_connection | None = None,
     settings: Settings | None = None,
 ) -> PipelineRun | None:
-    """Load one pipeline run as a validated contract."""
     sql = """
         SELECT
             run_id,
@@ -347,17 +339,17 @@ def fetch_pipeline_run(
 def fetch_metrics_snapshots(
     *,
     settings: Settings | None = None,
-) -> list[dict[str, Any]]:
-    """Aggregate per-DAG telemetry used by the Prometheus exporter."""
+) -> list[MetricSnapshot]:
     aggregate_sql = """
         SELECT
             dag_id,
-            COUNT(*) FILTER (WHERE status = 'SUCCESS') AS runs_success,
-            COUNT(*) FILTER (WHERE status = 'FAILED') AS runs_failed,
-            COUNT(*) FILTER (WHERE status = 'RUNNING') AS runs_in_flight,
-            COALESCE(SUM(records_extracted), 0) AS records_extracted,
-            COALESCE(SUM(records_loaded), 0) AS records_loaded,
-            COALESCE(SUM(records_rejected), 0) AS records_rejected
+            COUNT(*) FILTER (WHERE status = 'SUCCESS') AS success_runs,
+            COUNT(*) FILTER (WHERE status = 'FAILED') AS failed_runs,
+            COUNT(*) FILTER (WHERE status = 'RUNNING') AS running_runs,
+            COALESCE(SUM(records_extracted), 0) AS extracted_total,
+            COALESCE(SUM(records_loaded), 0) AS loaded_total,
+            COALESCE(SUM(records_rejected), 0) AS rejected_total,
+            MAX(finished_at) FILTER (WHERE status = 'SUCCESS') AS last_success_at
         FROM observability.pipeline_runs
         GROUP BY dag_id
         ORDER BY dag_id
@@ -369,6 +361,7 @@ def fetch_metrics_snapshots(
             status,
             started_at,
             finished_at,
+            COALESCE(finished_at, started_at) AS reported_at,
             duration_seconds,
             records_extracted,
             records_loaded,
@@ -377,12 +370,6 @@ def fetch_metrics_snapshots(
             failures_by_rule
         FROM observability.v_latest_runs
         ORDER BY dag_id
-    """
-    failures_sql = """
-        SELECT
-            dag_id,
-            failures_by_rule
-        FROM observability.pipeline_runs
     """
     with (
         get_connection(settings) as active_conn,
@@ -394,44 +381,39 @@ def fetch_metrics_snapshots(
         cursor.execute(latest_sql)
         latest_rows = {row["dag_id"]: dict(row) for row in cursor.fetchall()}
 
-        cursor.execute(failures_sql)
-        all_failure_rows = [dict(row) for row in cursor.fetchall()]
-
-    totals_by_dag: dict[str, dict[str, int]] = {}
-    for item in all_failure_rows:
-        dag = str(item["dag_id"])
-        bucket = totals_by_dag.setdefault(dag, {})
-        raw_failures = item.get("failures_by_rule") or {}
-        if isinstance(raw_failures, str):
-            raw_failures = json.loads(raw_failures)
-        for family, count in raw_failures.items():
-            bucket[str(family)] = bucket.get(str(family), 0) + int(count)
-
-    snapshots: list[dict[str, Any]] = []
+    snapshots: list[MetricSnapshot] = []
     for dag_id, agg in agg_rows.items():
         latest = latest_rows.get(dag_id, {})
-        finished_at = latest.get("finished_at")
-        reported_ts = finished_at.timestamp() if finished_at is not None else None
-        success_ts = reported_ts if latest.get("status") == RunStatus.SUCCESS.value else None
+        last_success_dt = agg.get("last_success_at")
+        reported_dt = (
+            latest.get("reported_at") or latest.get("finished_at") or latest.get("started_at")
+        )
+        raw_failures = latest.get("failures_by_rule") or {}
+        if isinstance(raw_failures, str):
+            raw_failures = json.loads(raw_failures)
+        latest_failures = {str(family): int(count) for family, count in raw_failures.items()}
+
         snapshots.append(
             {
-                "dag_id": dag_id,
-                "runs_success": int(agg["runs_success"]),
-                "runs_failed": int(agg["runs_failed"]),
-                "runs_in_flight": int(agg["runs_in_flight"]),
-                "records_extracted": int(agg["records_extracted"]),
-                "records_loaded": int(agg["records_loaded"]),
-                "records_rejected": int(agg["records_rejected"]),
-                "rejection_rate": float(latest.get("rejection_rate") or 0.0),
-                "failures_by_rule": totals_by_dag.get(dag_id, {}),
-                "last_run_status": str(latest.get("status") or ""),
-                "last_run_duration_seconds": (
+                "dag_id": str(dag_id),
+                "success_runs": int(agg["success_runs"]),
+                "failed_runs": int(agg["failed_runs"]),
+                "running_runs": int(agg["running_runs"]),
+                "extracted_total": int(agg["extracted_total"]),
+                "loaded_total": int(agg["loaded_total"]),
+                "rejected_total": int(agg["rejected_total"]),
+                "last_success_at": last_success_dt.timestamp()
+                if last_success_dt is not None
+                else None,
+                "last_reported_at": reported_dt.timestamp() if reported_dt is not None else None,
+                "latest_status": str(latest.get("status") or ""),
+                "latest_rejection_rate": float(latest.get("rejection_rate") or 0.0),
+                "latest_duration_seconds": (
                     float(latest["duration_seconds"])
                     if latest.get("duration_seconds") is not None
                     else None
                 ),
-                "last_success_timestamp_seconds": success_ts,
-                "last_reported_timestamp_seconds": reported_ts,
+                "latest_failures_by_rule": latest_failures,
             }
         )
     return snapshots

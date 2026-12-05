@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from typing import Any, Literal, TypedDict
+
 
 class RuleFamily(StrEnum):
     """The six data-quality rule families enforced by the platform."""
@@ -270,3 +272,21 @@ class PipelineRun(BaseModel):
     rejection_rate: float = Field(default=0.0, ge=0, le=1)
     failures_by_rule: dict[str, int] = Field(default_factory=dict)
     error_summary: str | None = None
+
+
+class MetricSnapshot(TypedDict):
+    """Per-DAG telemetry snapshot consumed by the Prometheus exporter."""
+
+    dag_id: str
+    success_runs: int
+    failed_runs: int
+    running_runs: int
+    extracted_total: int
+    loaded_total: int
+    rejected_total: int
+    last_success_at: float | None
+    last_reported_at: float | None
+    latest_status: str
+    latest_rejection_rate: float
+    latest_duration_seconds: float | None
+    latest_failures_by_rule: dict[str, int]

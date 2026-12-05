@@ -232,41 +232,40 @@ def test_fetch_pipeline_run_returns_validated_contract_or_none() -> None:
 
 
 @pytest.mark.unit
-def test_fetch_metrics_snapshots_aggregates_per_dag() -> None:
+def test_fetch_metrics_snapshots_preserves_last_success_and_latest_failures() -> None:
     conn = _mock_conn()
     cursor = conn.cursor.return_value.__enter__.return_value
-    finished = datetime(2025, 1, 15, 12, 5, tzinfo=UTC)
+    last_success = datetime(2025, 1, 15, 12, 0, tzinfo=UTC)
+    latest_failed = datetime(2025, 1, 15, 12, 10, tzinfo=UTC)
 
     cursor.fetchall.side_effect = [
         [
             {
                 "dag_id": "dq_etl_pipeline",
-                "runs_success": 2,
-                "runs_failed": 1,
-                "runs_in_flight": 0,
-                "records_extracted": 32,
-                "records_loaded": 30,
-                "records_rejected": 2,
+                "success_runs": 2,
+                "failed_runs": 1,
+                "running_runs": 0,
+                "extracted_total": 32,
+                "loaded_total": 30,
+                "rejected_total": 2,
+                "last_success_at": last_success,
             }
         ],
         [
             {
                 "dag_id": "dq_etl_pipeline",
                 "run_id": "run-3",
-                "status": "SUCCESS",
-                "started_at": finished,
-                "finished_at": finished,
+                "status": "FAILED",
+                "started_at": latest_failed,
+                "finished_at": latest_failed,
+                "reported_at": latest_failed,
                 "duration_seconds": 3.5,
                 "records_extracted": 12,
                 "records_loaded": 10,
                 "records_rejected": 2,
                 "rejection_rate": Decimal("0.166667"),
-                "failures_by_rule": {"duplicate": 1},
+                "failures_by_rule": {"referential": 2},
             }
-        ],
-        [
-            {"dag_id": "dq_etl_pipeline", "failures_by_rule": {"duplicate": 1}},
-            {"dag_id": "dq_etl_pipeline", "failures_by_rule": {"referential": 1}},
         ],
     ]
 
@@ -276,10 +275,13 @@ def test_fetch_metrics_snapshots_aggregates_per_dag() -> None:
     assert len(snapshots) == 1
     snap = snapshots[0]
     assert snap["dag_id"] == "dq_etl_pipeline"
-    assert snap["runs_success"] == 2
-    assert snap["runs_failed"] == 1
-    assert snap["runs_in_flight"] == 0
-    assert snap["records_loaded"] == 30
-    assert snap["failures_by_rule"] == {"duplicate": 1, "referential": 1}
-    assert snap["last_run_status"] == "SUCCESS"
-    assert snap["last_success_timestamp_seconds"] == finished.timestamp()
+    assert snap["success_runs"] == 2
+    assert snap["failed_runs"] == 1
+    assert snap["running_runs"] == 0
+    assert snap["extracted_total"] == 32
+    assert snap["loaded_total"] == 30
+    assert snap["rejected_total"] == 2
+    assert snap["latest_failures_by_rule"] == {"referential": 2}
+    assert snap["latest_status"] == "FAILED"
+    assert snap["last_success_at"] == last_success.timestamp()
+    assert snap["last_reported_at"] == latest_failed.timestamp()
