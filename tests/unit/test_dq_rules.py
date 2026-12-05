@@ -209,7 +209,6 @@ def test_referential_check_pass_fail(account_id: str, expected_count: int) -> No
 # Engine integration of all six families
 # ---------------------------------------------------------------------------
 @pytest.mark.unit
-@SKIP_PENDING
 def test_engine_clean_sample_has_no_rejections(
     sample_valid_frame: pd.DataFrame,
     dq_config: DQConfig,
@@ -225,7 +224,24 @@ def test_engine_clean_sample_has_no_rejections(
 
 
 @pytest.mark.unit
-@SKIP_PENDING
+def test_engine_non_blocking_schema_warnings_are_not_counted_as_failures(
+    sample_valid_frame: pd.DataFrame,
+    dq_config: DQConfig,
+    reference_ids: set[str],
+) -> None:
+    frame = sample_valid_frame[list(reversed(sample_valid_frame.columns))].copy()
+    frame["legacy_column"] = "ignored"
+
+    result = validate_batch(frame, dq_config, reference_ids, "schema-warnings.csv")
+
+    assert len(result.valid_records) == len(sample_valid_frame)
+    assert result.rejected_rows == []
+    assert result.is_blocking is False
+    assert len(result.batch_violations) == 2
+    assert result.failures_by_family[RuleFamily.SCHEMA.value] == 0
+
+
+@pytest.mark.unit
 def test_engine_corrupted_sample_exercises_all_six_families(
     sample_corrupted_frame: pd.DataFrame,
     dq_config: DQConfig,
@@ -249,7 +265,6 @@ def test_engine_corrupted_sample_exercises_all_six_families(
 
 
 @pytest.mark.unit
-@SKIP_PENDING
 def test_engine_missing_column_rejects_entire_batch(
     sample_valid_frame: pd.DataFrame,
     dq_config: DQConfig,

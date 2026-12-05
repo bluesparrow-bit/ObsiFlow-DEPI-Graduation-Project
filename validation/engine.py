@@ -80,12 +80,12 @@ def validate_batch(
 
     add_row_violations(schema_result.row_violations)
 
-    misssing_required_cloumns = any(
+    missing_required_columns = any(
         violation.family is RuleFamily.SCHEMA and violation.blocking
         for violation in schema_result.batch_violations
     )
 
-    if misssing_required_cloumns:
+    if missing_required_columns:
         for batch_violation in schema_result.batch_violations:
             if batch_violation.family is RuleFamily.SCHEMA and batch_violation.blocking:
                 for position in range(total_rows):
@@ -149,6 +149,8 @@ def validate_batch(
     failures_by_family = {family.value: 0 for family in RuleFamily}
 
     for violation in batch_violations:
+        if violation.family is RuleFamily.SCHEMA and not violation.blocking:
+            continue
         failures_by_family[violation.family.value] += 1
 
     for row_violations in violations_by_row.values():
