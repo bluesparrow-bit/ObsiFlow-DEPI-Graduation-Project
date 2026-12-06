@@ -160,24 +160,24 @@ def refresh_metrics_from_db(settings: Settings | None = None) -> bool:
         ``True`` when the database was reachable, ``False`` otherwise.  A failed
         refresh never raises: the exporter must stay alive to report ``db_up=0``.
     """
-
+    
     try:
         snapshots = fetch_metrics_snapshots(settings=settings)
+        for gauge in _LABELLED_GAUGES:
+            gauge.clear()
+        for snapshot in snapshots:
+            _publish_snapshot(snapshot)
     except Exception as exc:
         DB_UP.set(0)
-        logger.warning("Metrics refresh failed; PostgreSQL is unreachable: %s", exc)
+        logger.warning("Metrics refresh failed: %s", exc)
         return False
-
-    for gauge in _LABELLED_GAUGES:
-        gauge.clear()
-    for snapshot in snapshots:
-        _publish_snapshot(snapshot)
 
     DB_UP.set(1)
     EXPORTER_REFRESH.set(time.time())
     logger.debug("Refreshed metrics for %d DAG(s)", len(snapshots))
     return True
 
+    
 
 def emit_run_metrics(run_id: str | None = None, settings: Settings | None = None) -> bool:
     """DAG-friendly entry point that refreshes DB-backed metrics.
