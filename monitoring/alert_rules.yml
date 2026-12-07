@@ -23,9 +23,11 @@ groups:
           description: "Daily schedule plus 2h grace has been exceeded."
 
       - alert: PipelineNeverReported
+        # Per-DAG check: dag_id must match OBSIFLOW_PIPELINE_DAG_ID
+        # (config/settings.py, default dq_etl_pipeline).
         expr: |
-          absent(pipeline_last_reported_timestamp_seconds)
-          or pipeline_last_reported_timestamp_seconds == 0
+          absent(pipeline_last_reported_timestamp_seconds{dag_id="dq_etl_pipeline"})
+          or pipeline_last_reported_timestamp_seconds{dag_id="dq_etl_pipeline"} == 0
         for: 10m
         labels:
           severity: warning
