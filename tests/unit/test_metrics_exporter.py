@@ -117,6 +117,26 @@ def test_refresh_metrics_from_db_reports_db_down(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "snapshots",
+    [
+        None,
+        [{"success_runs": 1}],
+        [_snapshot(last_success_at="2026-01-01T00:00:00Z")],
+        [_snapshot(latest_failures_by_rule={"null": None})],
+    ],
+    ids=["none", "missing-dag-id", "naive-string-timestamp", "none-failure-count"],
+)
+def test_refresh_metrics_from_db_survives_malformed_snapshots(
+    monkeypatch: pytest.MonkeyPatch, snapshots: object
+) -> None:
+    monkeypatch.setattr(metrics, "fetch_metrics_snapshots", lambda settings=None: snapshots)
+
+    assert metrics.refresh_metrics_from_db() is False
+    assert _value("pipeline_db_up") == 0
+
+
+@pytest.mark.unit
 def test_emit_run_metrics_delegates_to_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
