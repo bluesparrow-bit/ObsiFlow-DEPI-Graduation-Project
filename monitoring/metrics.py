@@ -4,6 +4,8 @@ The exporter intentionally derives every value from PostgreSQL.  Airflow workers
 may be restarted at any time, so in-process counters would reset and silently
 lie.  ``pipeline_runs`` is the source of truth; this module projects it into the
 Prometheus registry served on ``OBSIFLOW_METRICS_PORT``.
+
+The thirteen gauges and the alert contract are listed in ``docs/architecture.md``.
 """
 
 from __future__ import annotations
