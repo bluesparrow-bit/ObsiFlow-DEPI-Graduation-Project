@@ -160,7 +160,7 @@ def refresh_metrics_from_db(settings: Settings | None = None) -> bool:
         ``True`` when the database was reachable, ``False`` otherwise.  A failed
         refresh never raises: the exporter must stay alive to report ``db_up=0``.
     """
-    
+
     try:
         snapshots = fetch_metrics_snapshots(settings=settings)
         for gauge in _LABELLED_GAUGES:
@@ -177,7 +177,6 @@ def refresh_metrics_from_db(settings: Settings | None = None) -> bool:
     logger.debug("Refreshed metrics for %d DAG(s)", len(snapshots))
     return True
 
-    
 
 def emit_run_metrics(run_id: str | None = None, settings: Settings | None = None) -> bool:
     """DAG-friendly entry point that refreshes DB-backed metrics.
