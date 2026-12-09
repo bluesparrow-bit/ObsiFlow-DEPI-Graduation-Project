@@ -39,17 +39,15 @@ Design principles:
                             valid rows │         │ invalid rows
                                        ▼         ▼
                          etl/transform.py   validation/quarantine.py
-                                       │         │
-                                       ▼         ▼
-                    etl/load.py (upsert)   quality.error_records
-                                       │
-                                       ▼
-                          target.transactions
-                                       │
-                                       ▼
-                    observability.pipeline_runs
-                                       │
-                                       ▼
+                                       │         │ adapter
+                                       └────┬────┘
+                                            ▼
+                                      etl/load.py
+                         ┌──────────┼───────────┐
+                         ▼          ▼           ▼
+             target.transactions  quality.error_records  observability.pipeline_runs
+                                                          │
+                                                          ▼
                monitoring/metrics.py (HTTP :9101) ──► Prometheus ──► Grafana
                                                               └──► alert_rules.yml
 ```
@@ -62,10 +60,10 @@ Design principles:
 | `etl/contracts.py` | `DE` + `DQ` | Pydantic contracts, enums, run counters | I/O |
 | `etl/extract.py` | `DE` | CSV extraction and graceful failure handling | Validation policy |
 | `etl/transform.py` | `DE` | Deterministic normalization and quantization | SQL |
-| `etl/load.py` | `DE` | PostgreSQL transactions, upserts, audit reads | Data-quality decisions |
+| `etl/load.py` | `DE` | PostgreSQL transactions, target/quarantine upserts, audit reads | Data-quality decisions |
 | `validation/rules/` | `DQ` | One module per rule family (bounds shared by row-count + range) | Database access |
 | `validation/engine.py` | `DQ` | Aggregation and valid/invalid split | Persistence |
-| `validation/quarantine.py` | `DQ` | Idempotent dead-letter writes | Rule logic |
+| `validation/quarantine.py` | `DQ` | Map rejected-row contracts to persistence records | SQL, rule logic |
 | `etl/pipeline.py` | `DE` + `OR` | Stage service, staging artefacts, CLI | Airflow imports |
 | `dags/` | `OR` | Thin DAG, retries, callbacks, XCom wiring | pandas, psycopg2, SQL |
 | `monitoring/` | `OB` | Exporter, Prometheus, alerts, Grafana | ETL transforms |
@@ -130,7 +128,10 @@ blocks a load by itself; blocking is reserved for structural or volume anomalies
 
 `quality.error_records.rule_families` is a `TEXT[]` with a check constraint against
 the six family names. `failure_reasons` stores a JSON array with `family`, `field`,
-and `message`. `raw_record` preserves the source row.
+and `message`. `raw_record` preserves the source row. `validation/quarantine.py`
+adapts rejected rows and bounds each reason message; `etl/load.py` owns the SQL
+upsert and ordered fetch. Upserts use `(run_id, row_number)` so retries update the
+same dead-letter record.
 
 `observability.v_latest_runs` exposes the most recent run per DAG for operations.
 

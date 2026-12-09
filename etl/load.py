@@ -18,7 +18,7 @@ import psycopg2
 from psycopg2.extensions import connection as pg_connection
 from psycopg2.extras import Json, RealDictCursor, execute_values
 
-from config.settings import DQConfig, Settings, get_settings
+from config.settings import DQConfig, Settings, get_settings, load_dq_config
 from etl.contracts import (
     MetricSnapshot,
     PermanentPipelineError,
@@ -45,6 +45,13 @@ def _validate_identifier(identifier: str) -> str:
     if not _IDENTIFIER_RE.match(identifier):
         raise PermanentPipelineError(f"Unsafe SQL identifier: {identifier!r}")
     return identifier
+
+
+def _resolve_dq_config(config: DQConfig | None, settings: Settings | None) -> DQConfig:
+    if config is not None:
+        return config
+    resolved_settings = settings or get_settings()
+    return load_dq_config(resolved_settings.dq_rules_path)
 
 
 @contextmanager
@@ -270,6 +277,85 @@ def load_transactions(
     with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
         execute_values(cursor, sql, rows)
     return len(rows)
+
+
+def upsert_quarantined_rows(
+    records: list[dict[str, Any]],
+    *,
+    config: DQConfig | None = None,
+    conn: pg_connection | None = None,
+    settings: Settings | None = None,
+) -> int:
+    if not records:
+        return 0
+
+    resolved_config = _resolve_dq_config(config, settings)
+    table = _validate_identifier(resolved_config.quarantine.table)
+    rows = [
+        (
+            record["run_id"],
+            record["source_file"],
+            record["row_number"],
+            record.get("transaction_id"),
+            record["rule_families"],
+            Json(record["failure_reasons"]),
+            Json(record["raw_record"]),
+        )
+        for record in records
+    ]
+
+    sql = f"""
+        INSERT INTO {table} (
+            run_id,
+            source_file,
+            row_number,
+            transaction_id,
+            rule_families,
+            failure_reasons,
+            raw_record
+        )
+        VALUES %s
+        ON CONFLICT (run_id, row_number) DO UPDATE SET
+            source_file = EXCLUDED.source_file,
+            transaction_id = EXCLUDED.transaction_id,
+            rule_families = EXCLUDED.rule_families,
+            failure_reasons = EXCLUDED.failure_reasons,
+            raw_record = EXCLUDED.raw_record
+    """
+    with _use_connection(conn, settings) as active_conn, active_conn.cursor() as cursor:
+        execute_values(cursor, sql, rows)
+    return len(rows)
+
+
+def fetch_quarantined_rows(
+    run_id: str,
+    *,
+    config: DQConfig | None = None,
+    conn: pg_connection | None = None,
+    settings: Settings | None = None,
+) -> list[dict[str, Any]]:
+    resolved_config = _resolve_dq_config(config, settings)
+    table = _validate_identifier(resolved_config.quarantine.table)
+    sql = f"""
+        SELECT
+            run_id,
+            source_file,
+            row_number,
+            transaction_id,
+            rule_families,
+            failure_reasons,
+            raw_record,
+            created_at
+        FROM {table}
+        WHERE run_id = %s
+        ORDER BY row_number
+    """
+    with (
+        _use_connection(conn, settings) as active_conn,
+        active_conn.cursor(cursor_factory=RealDictCursor) as cursor,
+    ):
+        cursor.execute(sql, (run_id,))
+        return [dict(row) for row in cursor.fetchall()]
 
 
 def fetch_reference_account_ids(
