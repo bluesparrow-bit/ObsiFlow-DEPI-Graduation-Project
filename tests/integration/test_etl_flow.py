@@ -14,7 +14,7 @@ from config.settings import Settings
 from etl.contracts import PermanentPipelineError, RunStatus
 from etl.pipeline import finalize_run_stage, run_pipeline
 
-pytestmark = [pytest.mark.integration, pytest.mark.skip(reason="Pending role implementation")]
+pytestmark = pytest.mark.integration
 
 
 def _query_one(connection: Any, query: str, parameters: tuple[Any, ...] = ()) -> dict[str, Any]:
@@ -199,6 +199,26 @@ def test_corrupted_batch_quarantines_all_families_and_blocks_load(
     assert all(row["failure_reasons"] for row in quarantine)
 
 
+def test_corrupted_batch_quarantine_is_idempotent_on_retry(
+    clean_db: Any,
+    settings: Settings,
+    project_root: Path,
+) -> None:
+    source = project_root / "data" / "sample_corrupted.csv"
+
+    for _ in range(2):
+        with pytest.raises(PermanentPipelineError, match="minimum is 10"):
+            run_pipeline(source, run_id="it-corrupt-retry", settings=settings, emit_metrics=False)
+
+    quarantine = _query_all(
+        clean_db,
+        "SELECT row_number FROM quality.error_records WHERE run_id = %s ORDER BY row_number",
+        ("it-corrupt-retry",),
+    )
+    assert len(quarantine) == 8
+    assert len({row["row_number"] for row in quarantine}) == 8
+
+
 def test_mixed_batch_loads_valid_rows_and_quarantines_only_bad_rows(
     clean_db: Any,
     settings: Settings,
@@ -284,7 +304,7 @@ def test_missing_and_empty_files_fail_cleanly(
     tmp_path: Path,
 ) -> None:
     missing = tmp_path / "does_not_exist.csv"
-    with pytest.raises(PermanentPipelineError, match="does not exist"):
+    with pytest.raises(PermanentPipelineError, match="File not found"):
         run_pipeline(missing, run_id="it-missing-1", settings=settings, emit_metrics=False)
 
     missing_run = _query_one(
@@ -293,7 +313,7 @@ def test_missing_and_empty_files_fail_cleanly(
         ("it-missing-1",),
     )
     assert missing_run["status"] == "FAILED"
-    assert "does not exist" in missing_run["error_summary"]
+    assert "File not found" in missing_run["error_summary"]
 
     empty = tmp_path / "empty.csv"
     empty.write_text(

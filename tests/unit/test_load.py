@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import psycopg2
 import pytest
 
-from config.settings import Settings
+from config.settings import DQConfig, Settings
 from etl.contracts import (
     PermanentPipelineError,
     RunCountersSnapshot,
@@ -19,6 +19,7 @@ from etl.contracts import (
 from etl.load import (
     fetch_metrics_snapshots,
     fetch_pipeline_run,
+    fetch_quarantined_rows,
     fetch_reference_account_ids,
     finish_pipeline_run,
     get_connection,
@@ -26,6 +27,7 @@ from etl.load import (
     start_pipeline_run,
     update_run_loaded,
     update_run_progress,
+    upsert_quarantined_rows,
 )
 
 
@@ -186,6 +188,102 @@ def test_load_transactions_upserts_rows_idempotently() -> None:
     _, sql, rows = mock_exec.call_args.args
     assert "ON CONFLICT (transaction_id) DO UPDATE" in sql
     assert rows[0][-2:] == ("sample.csv", "run-1")
+
+
+@pytest.mark.unit
+def test_upsert_quarantined_rows_is_idempotent_and_uses_configured_table(
+    dq_config: DQConfig,
+) -> None:
+    conn = _mock_conn()
+    records = [
+        {
+            "run_id": "run-1",
+            "source_file": "sample.csv",
+            "row_number": 2,
+            "transaction_id": "TXN00000001",
+            "rule_families": ["null", "range"],
+            "failure_reasons": [
+                {"family": "null", "field": "amount", "message": "amount is blank"}
+            ],
+            "raw_record": {"transaction_id": "TXN00000001", "amount": ""},
+        }
+    ]
+    config = dq_config.model_copy(
+        update={
+            "quarantine": dq_config.quarantine.model_copy(update={"table": "quality.test_errors"})
+        }
+    )
+
+    with patch("etl.load.execute_values") as mock_exec:
+        count = upsert_quarantined_rows(records, config=config, conn=conn)
+
+    assert count == 1
+    mock_exec.assert_called_once()
+    _, sql, rows = mock_exec.call_args.args
+    assert "INSERT INTO quality.test_errors" in sql
+    assert "ON CONFLICT (run_id, row_number) DO UPDATE" in sql
+    assert "failure_reasons = EXCLUDED.failure_reasons" in sql
+    assert rows[0][:5] == (
+        "run-1",
+        "sample.csv",
+        2,
+        "TXN00000001",
+        ["null", "range"],
+    )
+    assert rows[0][5].adapted == records[0]["failure_reasons"]
+    assert rows[0][6].adapted == records[0]["raw_record"]
+
+
+@pytest.mark.unit
+def test_upsert_quarantined_rows_skips_empty_input(dq_config: DQConfig) -> None:
+    conn = _mock_conn()
+
+    assert upsert_quarantined_rows([], config=dq_config, conn=conn) == 0
+
+    conn.cursor.assert_not_called()
+
+
+@pytest.mark.unit
+def test_upsert_quarantined_rows_rejects_unsafe_table_name(dq_config: DQConfig) -> None:
+    conn = _mock_conn()
+    unsafe_config = dq_config.model_copy(
+        update={
+            "quarantine": dq_config.quarantine.model_copy(
+                update={"table": "quality.errors; DROP TABLE users"}
+            )
+        }
+    )
+
+    with pytest.raises(PermanentPipelineError, match="Unsafe SQL identifier"):
+        upsert_quarantined_rows(
+            [{"run_id": "run-1"}],
+            config=unsafe_config,
+            conn=conn,
+        )
+
+    conn.cursor.assert_not_called()
+
+
+@pytest.mark.unit
+def test_fetch_quarantined_rows_orders_by_row_and_uses_configured_table(
+    dq_config: DQConfig,
+) -> None:
+    conn = _mock_conn()
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [{"row_number": 2}, {"row_number": 7}]
+    config = dq_config.model_copy(
+        update={
+            "quarantine": dq_config.quarantine.model_copy(update={"table": "quality.test_errors"})
+        }
+    )
+
+    rows = fetch_quarantined_rows("run-1", config=config, conn=conn)
+
+    assert rows == [{"row_number": 2}, {"row_number": 7}]
+    sql, params = cursor.execute.call_args.args
+    assert "FROM quality.test_errors" in sql
+    assert "ORDER BY row_number" in sql
+    assert params == ("run-1",)
 
 
 @pytest.mark.unit
