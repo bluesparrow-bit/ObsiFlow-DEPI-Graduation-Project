@@ -304,7 +304,7 @@ def test_missing_and_empty_files_fail_cleanly(
     tmp_path: Path,
 ) -> None:
     missing = tmp_path / "does_not_exist.csv"
-    with pytest.raises(PermanentPipelineError, match="does not exist"):
+    with pytest.raises(PermanentPipelineError, match="File not found"):
         run_pipeline(missing, run_id="it-missing-1", settings=settings, emit_metrics=False)
 
     missing_run = _query_one(
@@ -313,7 +313,7 @@ def test_missing_and_empty_files_fail_cleanly(
         ("it-missing-1",),
     )
     assert missing_run["status"] == "FAILED"
-    assert "does not exist" in missing_run["error_summary"]
+    assert "File not found" in missing_run["error_summary"]
 
     empty = tmp_path / "empty.csv"
     empty.write_text(
