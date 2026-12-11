@@ -30,21 +30,13 @@ Prometheus tracks the health, volume, and data quality of each pipeline run:
 
 | Metric Name | Type | Description |
 |---|---|---|
-| `pipeline_runs_total{dag_id,status}` | Gauge | Runs recorded in PostgreSQL, grouped by terminal status. |
-| `pipeline_runs_in_flight{dag_id}` | Gauge | Runs currently in `RUNNING` state. |
-| `pipeline_records_processed_total{dag_id}` | Gauge | Total extracted records across all runs. |
-| `pipeline_records_loaded_total{dag_id}` | Gauge | Total records upserted into the target table across all runs. |
-| `pipeline_records_rejected_total{dag_id}` | Gauge | Total records quarantined across all runs. |
-| `pipeline_dq_failures_total{dag_id,rule_family}` | Gauge | Data-quality failures in the most recent run, by rule family (`null`, `duplicate`, `schema_type`, `range`, `referential`). |
-| `pipeline_last_success_timestamp_seconds{dag_id}` | Gauge | Unix timestamp of the most recent successful run (0 if none). |
-| `pipeline_last_reported_timestamp_seconds{dag_id}` | Gauge | Unix timestamp of the most recent run report of any status (0 if none). |
-| `pipeline_last_run_status{dag_id,status}` | Gauge | One-hot indicator of the most recent run status. |
-| `pipeline_rejection_rate{dag_id}` | Gauge | Rejected fraction of the most recent run. |
-| `pipeline_last_run_duration_seconds{dag_id}` | Gauge | Wall-clock duration of the most recent run. |
-| `pipeline_db_up` | Gauge | `1` when the exporter can read PostgreSQL, `0` otherwise. |
-| `pipeline_exporter_last_refresh_timestamp_seconds` | Gauge | Unix timestamp of the last successful exporter refresh. |
-
-All thirteen are gauges: the exporter rebuilds every value from PostgreSQL on each refresh, so nothing is a monotonically increasing counter.
+| `pipeline_run_duration_seconds` | Gauge / Histogram | Execution time of the overall pipeline run and individual stages. |
+| `pipeline_runs_total` | Counter | Total number of pipeline executions partitioned by status (`success`, `failed`). |
+| `pipeline_records_processed_total` | Counter | Total incoming records processed per batch. |
+| `pipeline_records_loaded_total` | Counter | Total valid records successfully committed to target database. |
+| `pipeline_records_rejected_total` | Counter | Total invalid records quarantined across all rule families. |
+| `pipeline_dq_failures_by_rule_total` | Counter | Count of failures partitioned by rule family (`null`, `duplicate`, `schema_type`, `range`, `referential`). |
+| `pipeline_last_success_timestamp_seconds` | Gauge | Unix timestamp of the most recent successful pipeline execution. |
 
 ---
 
@@ -55,11 +47,11 @@ Four automated alert scenarios are defined to guarantee proactive detection befo
 1. **Pipeline Run Failure (`Alert: PipelineRunFailed`)**:
    - Triggers immediately when a task fails permanently after retries have exhausted.
 2. **Stale Pipeline (`Alert: PipelineStale`)**:
-   - Triggers when the latest successful run is more than 26 hours old (daily schedule plus a 2 hour grace), sustained for 5 minutes.
+   - Triggers when no successful run has occurred within the expected scheduling interval.
 3. **Never-Reported Pipeline (`Alert: PipelineNeverReported`)**:
    - Triggers if expected pipeline telemetry has not been emitted after scheduled startup window.
 4. **High Data-Rejection Rate (`Alert: HighRejectionRate`)**:
-   - Triggers when `pipeline_rejection_rate`, the rejected fraction of the most recent run, exceeds `0.10` (10%).
+   - Triggers when the proportion of quarantined records exceeds 10% of total batch records in a single run (`pipeline_records_rejected_total / pipeline_records_processed_total > 0.10`).
 
 ---
 
