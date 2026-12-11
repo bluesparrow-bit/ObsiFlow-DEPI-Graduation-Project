@@ -122,6 +122,7 @@ _LABELLED_GAUGES = (
 def _epoch(value: datetime | float | None) -> float:
     return value.timestamp() if isinstance(value, datetime) else float(value or 0.0)
 
+
 def _as_dict(row: dict[str, Any], key: str) -> dict[str, int]:
     raw = row.get(key) or {}
     return {str(name): int(count) for name, count in raw.items()}
