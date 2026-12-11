@@ -318,6 +318,7 @@ restarts cannot reset history. Key metrics:
 | Metric | Meaning |
 |---|---|
 | `pipeline_runs_total{dag_id,status}` | runs by status |
+| `pipeline_runs_in_flight{dag_id}` | runs currently RUNNING |
 | `pipeline_records_processed_total` | extracted rows across runs |
 | `pipeline_records_loaded_total` | loaded rows across runs |
 | `pipeline_records_rejected_total` | quarantined rows across runs |
@@ -328,6 +329,7 @@ restarts cannot reset history. Key metrics:
 | `pipeline_rejection_rate` | latest rejection fraction |
 | `pipeline_last_run_duration_seconds` | latest run duration |
 | `pipeline_db_up` | exporter database reachability |
+| `pipeline_exporter_last_refresh_timestamp_seconds` | last successful exporter refresh |
 
 Four alerts are provisioned in `monitoring/alert_rules.yml`:
 
@@ -338,6 +340,20 @@ Four alerts are provisioned in `monitoring/alert_rules.yml`:
 
 Grafana provisions the `obsiflow-prometheus` datasource and the
 **ObsiFlow — Data Quality & Pipeline Health** dashboard.
+
+### How to run
+
+```bash
+docker compose up -d --build
+```
+
+| Service | URL |
+|---|---|
+| Metrics exporter | http://localhost:9101/metrics |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
+
+The Grafana `admin / admin` credentials are a development default; change them in production.
 
 ## CI/CD gates
 
