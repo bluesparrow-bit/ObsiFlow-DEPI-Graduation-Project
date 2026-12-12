@@ -1,0 +1,24 @@
+# Copy this file to profiles.yml for local development, then keep profiles.yml
+# out of git (it is already ignored). Never commit real credentials.
+#
+#   cp profiles.example.yml profiles.yml
+#   export DBT_PROFILES_DIR="$PWD/dbt"   # or keep the file in ~/.dbt/
+#   set -a; source ../.env; set +a        # exports OBSIFLOW_POSTGRES_* vars
+#   dbt debug
+#
+# Connection values come from the same environment variables the Python
+# pipeline uses, so there is one source of truth for credentials.
+
+obsiflow:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('OBSIFLOW_POSTGRES_HOST', 'localhost') }}"
+      port: "{{ env_var('OBSIFLOW_POSTGRES_PORT', '5432') | int }}"
+      user: "{{ env_var('OBSIFLOW_POSTGRES_USER', 'obsiflow') }}"
+      password: "{{ env_var('OBSIFLOW_POSTGRES_PASSWORD', 'obsiflow') }}"
+      dbname: "{{ env_var('OBSIFLOW_POSTGRES_DB', 'obsiflow') }}"
+      schema: analytics
+      threads: 4
+      connect_timeout: 10

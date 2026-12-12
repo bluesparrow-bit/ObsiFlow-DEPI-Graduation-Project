@@ -1,0 +1,42 @@
+# ObsiFlow dbt Core project.
+#
+# This project is an OPTIONAL, additive analytics layer. It only READS the
+# tables created by db/init.sql and the Python ETL, and only WRITES to the
+# analytics_* schemas. It never modifies the existing pipeline.
+#
+# Run it from the dbt/ directory with a dedicated virtual environment:
+#   source .venv/bin/activate
+#   export DBT_PROFILES_DIR="$PWD"
+#   dbt debug && dbt build
+
+name: obsiflow
+version: "1.0.0"
+config-version: 2
+
+# Must match the top-level key in profiles.yml / profiles.example.yml.
+profile: obsiflow
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  obsiflow:
+    +materialized: view
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
