@@ -23,8 +23,6 @@ from validation.rules import (
 
 MANDATORY = ["transaction_id", "account_id", "txn_type", "amount", "txn_date"]
 
-SKIP_PENDING = pytest.mark.skip(reason="Pending role implementation")
-
 
 def make_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(rows)
