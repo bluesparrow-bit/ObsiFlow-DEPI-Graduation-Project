@@ -145,7 +145,7 @@ extract_and_validate
   ├─ load reference account ids
   ├─ run six rule families
   ├─ upsert quality.error_records
-  ├─ write data/staging/<run>/valid_records.json + run_summary.json
+  ├─ write data/staging/<run_id>.json (run metadata + valid records)
   ├─ UPDATE pipeline_runs counters/failures
   └─ raise PermanentPipelineError if blocking
 transform_and_load

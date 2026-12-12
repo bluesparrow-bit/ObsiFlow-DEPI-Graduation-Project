@@ -36,6 +36,9 @@ Useful URLs (local defaults):
 
 ## 2. Alert response procedures
 
+All four alerts select `dag_id="dq_etl_pipeline"` (the evaluator must match
+`OBSIFLOW_PIPELINE_DAG_ID`), so a failed or stale second DAG cannot raise them.
+
 ### PipelineRunFailed
 
 **Meaning:** the most recent pipeline run reached `FAILED`.
@@ -284,7 +287,8 @@ Run audit logging:
 
 Each task has a 30-minute `execution_timeout`; the whole run has a 2-hour
 `dagrun_timeout`. Only small JSON metadata (`run_id`, `source_file`, counts) crosses
-XCom; valid rows are staged under `data/staging/<run_id>/`.
+XCom; valid rows are staged as a single JSON artefact per run at
+`data/staging/<run_id>.json`.
 
 ## 9. Ownership and escalation
 

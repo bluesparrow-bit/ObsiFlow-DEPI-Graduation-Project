@@ -55,14 +55,16 @@ def _staging_path(run_id: str, settings: Settings) -> Path:
 
 
 def _refresh_metrics_best_effort(settings: Settings) -> None:
-    """Refresh Prometheus metrics file if the monitoring module is wired."""
+    """Refresh Prometheus metrics without ever failing the pipeline run.
 
-    with suppress(ImportError, AttributeError):
-        from monitoring import metrics_exporter
+    Telemetry is advisory: a missing optional dependency or an unreachable
+    database must never change the audit outcome of an otherwise valid run.
+    """
 
-        refresh = getattr(metrics_exporter, "refresh_metrics", None)
-        if callable(refresh):
-            refresh(settings=settings)
+    with suppress(ImportError):
+        from monitoring.metrics import refresh_metrics_from_db
+
+        refresh_metrics_from_db(settings=settings)
 
 
 def begin_run_stage(

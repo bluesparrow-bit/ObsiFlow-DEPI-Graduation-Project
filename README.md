@@ -15,10 +15,9 @@ ObsiFlow is a contract-first ETL and data-quality platform. It validates every b
 before loading, quarantines defective rows with complete failure reasons, guarantees
 idempotent reruns, and projects pipeline health into Prometheus and Grafana.
 
-The repository is an **interface-first base skeleton**: the shared contracts,
-database schema, containers, and CI are complete so six engineering roles can work
-in parallel. Role-owned modules are deliberate stubs marked with `TODO [ROLE]` and
-`NotImplementedError`; tests that depend on them are skipped until implemented.
+The repository is organized around six engineering roles. The shared contracts,
+database schema, containers, and CI are in place, and every role-owned module is
+implemented and covered by the test suite.
 
 ---
 
@@ -58,9 +57,9 @@ in parallel. Role-owned modules are deliberate stubs marked with `TODO [ROLE]` a
 
 ## Team onboarding & where to write your code
 
-The shared contract, schema, infrastructure, and CI are already in place. Implement
-the stubs below and keep changes inside your role's boundary. Changes to
-`etl/contracts.py`, `config/settings.py`, or `db/init.sql` require a coordinated PR
+The shared contract, schema, infrastructure, CI, and role modules are in place. Use
+the map below to find each role's area and keep changes inside that boundary. Changes
+to `etl/contracts.py`, `config/settings.py`, or `db/init.sql` require a coordinated PR
 because every role depends on them.
 
 | Role | Owns | Start here |
@@ -72,9 +71,8 @@ because every role depends on them.
 | **`[QA]`** Quality Assurance | Unit, DagBag, integration, and telemetry test suites | `tests/unit/`, `tests/integration/`, `tests/dag_integrity/` |
 | **`[DO]`** DevOps | Images, Compose stack, environment templates, CI gates | `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml`, `.env.example`, `.gitignore` |
 
-Search for `TODO [DE]`, `TODO [DQ]`, `TODO [OR]`, `TODO [OB]`, `TODO [QA]`, and
-`TODO [DO]` to find every hand-off point. As a role finishes a module, remove the
-matching `@pytest.mark.skip(reason="Pending role implementation")` decorators.
+Every module listed above is implemented and exercised by the test suite; see
+`tests/` for the corresponding unit, DAG-integrity, and integration coverage.
 
 ## Architecture
 
@@ -209,8 +207,8 @@ docker compose exec airflow-scheduler \
 ```
 
 The run is marked `FAILED` (row count below the configured minimum), all 8 bad rows
-are quarantined, the valid control row is staged but not loaded, and the target table
-remains unchanged.
+are quarantined, the valid control row is validated but never staged or loaded, and
+the target table remains unchanged.
 
 ## Local development and tests
 
@@ -318,6 +316,7 @@ restarts cannot reset history. Key metrics:
 | Metric | Meaning |
 |---|---|
 | `pipeline_runs_total{dag_id,status}` | runs by status |
+| `pipeline_runs_in_flight{dag_id}` | runs currently RUNNING |
 | `pipeline_records_processed_total` | extracted rows across runs |
 | `pipeline_records_loaded_total` | loaded rows across runs |
 | `pipeline_records_rejected_total` | quarantined rows across runs |
@@ -328,6 +327,12 @@ restarts cannot reset history. Key metrics:
 | `pipeline_rejection_rate` | latest rejection fraction |
 | `pipeline_last_run_duration_seconds` | latest run duration |
 | `pipeline_db_up` | exporter database reachability |
+| `pipeline_exporter_last_refresh_timestamp_seconds` | last successful exporter refresh |
+
+All thirteen series are gauges rebuilt from PostgreSQL on every refresh. The
+`_total` suffix is contractual (alerts, dashboard, docs): these are **not**
+Prometheus counters, so use raw values or `delta()` rather than `rate()` or
+`increase()`.
 
 Four alerts are provisioned in `monitoring/alert_rules.yml`:
 
@@ -338,6 +343,24 @@ Four alerts are provisioned in `monitoring/alert_rules.yml`:
 
 Grafana provisions the `obsiflow-prometheus` datasource and the
 **ObsiFlow — Data Quality & Pipeline Health** dashboard.
+
+### How to run
+
+```bash
+docker compose up -d --build
+```
+
+| Service | URL |
+|---|---|
+| Metrics exporter | http://localhost:9101/metrics |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
+
+The Grafana `admin / admin` credentials are a development default; change them in production.
+
+Edits to `monitoring/prometheus.yml` or `monitoring/alert_rules.yml` are applied
+within about 10 seconds: the `prometheus-reloader` sidecar calls Prometheus'
+`/-/reload` endpoint whenever either mounted file changes.
 
 ## CI/CD gates
 

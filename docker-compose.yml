@@ -140,6 +140,38 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # Prometheus reads its scrape config and rule files only at startup or when
+  # POST /-/reload is called, so bind-mounted edits would otherwise stay
+  # invisible until a manual restart.  This sidecar polls the mounted files and
+  # triggers the documented reload endpoint whenever they change.
+  prometheus-reloader:
+    image: curlimages/curl:8.11.1
+    command:
+      - sh
+      - -c
+      - |
+        set -u
+        last=""
+        while true; do
+          current="$$(stat -c %Y /etc/prometheus/prometheus.yml /etc/prometheus/alert_rules.yml)"
+          if [ "$$current" != "$$last" ]; then
+            if curl -fsS -X POST http://prometheus:9090/-/reload >/dev/null; then
+              echo "Reloaded Prometheus configuration"
+              last="$$current"
+            else
+              echo "Prometheus reload failed; retrying" >&2
+            fi
+          fi
+          sleep 10
+        done
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:11.2.0
     environment:
