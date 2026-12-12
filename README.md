@@ -209,8 +209,8 @@ docker compose exec airflow-scheduler \
 ```
 
 The run is marked `FAILED` (row count below the configured minimum), all 8 bad rows
-are quarantined, the valid control row is staged but not loaded, and the target table
-remains unchanged.
+are quarantined, the valid control row is validated but never staged or loaded, and
+the target table remains unchanged.
 
 ## Local development and tests
 
@@ -318,6 +318,7 @@ restarts cannot reset history. Key metrics:
 | Metric | Meaning |
 |---|---|
 | `pipeline_runs_total{dag_id,status}` | runs by status |
+| `pipeline_runs_in_flight{dag_id}` | runs currently RUNNING |
 | `pipeline_records_processed_total` | extracted rows across runs |
 | `pipeline_records_loaded_total` | loaded rows across runs |
 | `pipeline_records_rejected_total` | quarantined rows across runs |
@@ -328,6 +329,12 @@ restarts cannot reset history. Key metrics:
 | `pipeline_rejection_rate` | latest rejection fraction |
 | `pipeline_last_run_duration_seconds` | latest run duration |
 | `pipeline_db_up` | exporter database reachability |
+| `pipeline_exporter_last_refresh_timestamp_seconds` | last successful exporter refresh |
+
+All thirteen series are gauges rebuilt from PostgreSQL on every refresh. The
+`_total` suffix is contractual (alerts, dashboard, docs): these are **not**
+Prometheus counters, so use raw values or `delta()` rather than `rate()` or
+`increase()`.
 
 Four alerts are provisioned in `monitoring/alert_rules.yml`:
 
@@ -338,6 +345,24 @@ Four alerts are provisioned in `monitoring/alert_rules.yml`:
 
 Grafana provisions the `obsiflow-prometheus` datasource and the
 **ObsiFlow — Data Quality & Pipeline Health** dashboard.
+
+### How to run
+
+```bash
+docker compose up -d --build
+```
+
+| Service | URL |
+|---|---|
+| Metrics exporter | http://localhost:9101/metrics |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
+
+The Grafana `admin / admin` credentials are a development default; change them in production.
+
+Edits to `monitoring/prometheus.yml` or `monitoring/alert_rules.yml` are applied
+within about 10 seconds: the `prometheus-reloader` sidecar calls Prometheus'
+`/-/reload` endpoint whenever either mounted file changes.
 
 ## CI/CD gates
 
