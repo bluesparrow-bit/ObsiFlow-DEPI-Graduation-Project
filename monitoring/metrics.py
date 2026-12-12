@@ -7,8 +7,10 @@ Prometheus registry served on ``OBSIFLOW_METRICS_PORT``.
 
 The thirteen gauges and the alert contract are listed in ``docs/architecture.md``.
 
-All thirteen series are gauges rebuilt from PostgreSQL on every refresh.  The
-``_total`` suffix is retained for contract compatibility with the alert and
+All thirteen series are gauges.  Eleven are rebuilt from PostgreSQL on every
+refresh; ``pipeline_db_up`` and
+``pipeline_exporter_last_refresh_timestamp_seconds`` report exporter health.
+The ``_total`` suffix is retained for contract compatibility with the alert and
 dashboard queries, but these are not Prometheus counters: ``rate()`` and
 ``increase()`` do not apply - read the raw value or use ``delta()``.
 """
@@ -34,7 +36,7 @@ REGISTRY = CollectorRegistry()
 
 RUNS_TOTAL = Gauge(
     "pipeline_runs_total",
-    "Pipeline runs recorded in PostgreSQL, grouped by terminal status.",
+    "Pipeline runs recorded in PostgreSQL, grouped by status.",
     ["dag_id", "status"],
     registry=REGISTRY,
 )
@@ -70,13 +72,14 @@ DQ_FAILURES = Gauge(
 )
 LAST_SUCCESS = Gauge(
     "pipeline_last_success_timestamp_seconds",
-    "Unix timestamp of the most recent successful run (0 if none).",
+    "Unix timestamp of the most recent successful run; absent until a run is"
+    " recorded, 0 if none succeeded.",
     ["dag_id"],
     registry=REGISTRY,
 )
 LAST_REPORTED = Gauge(
     "pipeline_last_reported_timestamp_seconds",
-    "Unix timestamp of the most recent run report of any status (0 if none).",
+    "Unix timestamp of the most recent run report; absent until a run is recorded.",
     ["dag_id"],
     registry=REGISTRY,
 )

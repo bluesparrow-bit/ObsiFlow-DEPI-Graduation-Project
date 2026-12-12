@@ -329,10 +329,11 @@ restarts cannot reset history. Key metrics:
 | `pipeline_db_up` | exporter database reachability |
 | `pipeline_exporter_last_refresh_timestamp_seconds` | last successful exporter refresh |
 
-All thirteen series are gauges rebuilt from PostgreSQL on every refresh. The
-`_total` suffix is contractual (alerts, dashboard, docs): these are **not**
-Prometheus counters, so use raw values or `delta()` rather than `rate()` or
-`increase()`.
+All thirteen series are gauges. Eleven are rebuilt from PostgreSQL on every
+refresh; `pipeline_db_up` and `pipeline_exporter_last_refresh_timestamp_seconds`
+report exporter health. The `_total` suffix is contractual (alerts, dashboard,
+docs): these are **not** Prometheus counters, so use raw values or `delta()`
+rather than `rate()` or `increase()`.
 
 Four alerts are provisioned in `monitoring/alert_rules.yml`:
 

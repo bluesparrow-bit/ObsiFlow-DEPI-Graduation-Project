@@ -514,7 +514,7 @@
           "refId": "A"
         }
       ],
-      "title": "Runs by terminal status",
+      "title": "Runs by status",
       "type": "bargauge"
     }
   ],

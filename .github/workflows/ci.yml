@@ -226,7 +226,7 @@ jobs:
         run: |
           services="$(docker compose config --services | sort)"
           echo "$services"
-          for required in postgres airflow-init airflow-webserver airflow-scheduler metrics-exporter prometheus grafana; do
+          for required in postgres airflow-init airflow-webserver airflow-scheduler metrics-exporter prometheus prometheus-reloader grafana; do
             echo "$services" | grep -qx "$required"
           done
 
